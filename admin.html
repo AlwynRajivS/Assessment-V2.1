@@ -377,6 +377,14 @@ fieldset.gated:disabled{opacity:.42;pointer-events:none;filter:grayscale(.6);use
 .qmeta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
 .qmeta select{width:auto;padding:5px 8px;font-size:.82rem}
 .tcard-meta{font-size:.78rem;color:var(--muted)}
+.ans-q{border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;background:var(--card)}
+.ans-q.CORRECT{border-left:5px solid var(--success)}
+.ans-q.WRONG{border-left:5px solid var(--danger)}
+.ans-q.UNATTEMPTED{border-left:5px solid #f5a623}
+.ans-opt{display:flex;gap:8px;padding:5px 8px;margin-top:4px;border-radius:8px;border:1px solid var(--border);font-size:.9rem}
+.ans-opt.correct{background:rgba(47,168,107,.15);border-color:var(--success)}
+.ans-opt.wrongpick{background:rgba(224,75,75,.15);border-color:var(--danger)}
+.ans-opt .tag{margin-left:auto;font-size:.75rem;font-weight:700;white-space:nowrap}
 </style>
 <script src="commerce-kit.js"></script>
 </head>
@@ -705,6 +713,25 @@ fieldset.gated:disabled{opacity:.42;pointer-events:none;filter:grayscale(.6);use
       </div>
 
       <div class="card">
+        <h2>📝 Question-wise Answer Review</h2>
+        <p class="small">Generate the report above first, then choose a candidate to see every question they attended, their answer and the correct answer.</p>
+        <div class="grid2">
+          <div><label>Candidate</label><select id="ans-student"></select></div>
+          <div><label>Show</label>
+            <select id="ans-filter" onchange="renderAnswerSheet()">
+              <option value="ALL">All questions</option><option value="WRONG">Wrong only</option>
+              <option value="CORRECT">Correct only</option><option value="UNATTEMPTED">Unattempted only</option>
+            </select></div>
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn-primary" onclick="loadStudentAnswers()">🔍 View Answers</button>
+          <button class="btn-success" id="ans-pdf-btn" onclick="downloadAnswerPdf()">📄 Download PDF</button>
+          <button class="btn-outline" onclick="downloadAnswerCsv()">📥 Download CSV</button>
+        </div>
+        <div id="ans-summary" style="margin-top:12px"></div>
+        <div id="ans-list" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
         <h2>🧠 Overall Assessment Impact Analysis</h2>
         <p class="small">Computed from the report above plus per-topic performance. Generate the report first, then run this.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -789,7 +816,7 @@ function rankBadge(n){ return n===1?'🥇':n===2?'🥈':n===3?'🥉':'<span clas
 })();
 </script>
 <script>
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwQ2ZHm_XugCkaOeVC3G4xKhNg1FD6qImdxZH5wmePlMY8PI_v8UApabFgZe4XORH4M/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxEWJab0v035127sHHbSlmR1yc-srlhBbH_VtPOvzHS4H7ZIeqdHAgzKWpzpWa8blS9/exec';
 
 // Google.script.run polyfill
 (function () {
@@ -2027,6 +2054,7 @@ function loadReport(){
   if(!testId) return;
   google.script.run.withSuccessHandler(function(rows){
     reportRows = rows;
+    populateAnswerStudents(rows);
     const tb = document.querySelector('#rp-table tbody'); tb.innerHTML='';
     let totalScore=0, submitted=0;
     if(!rows.length){ tb.innerHTML = '<tr><td colspan="12" class="small">No candidates yet.</td></tr>'; }
@@ -2322,6 +2350,91 @@ function downloadImpactPdf(){
   }).generateImpactPdfReport(TOKEN, testId, overallHtml, studentsHtml);
 }
 /* =================== END IMPACT ANALYSIS =================== */
+
+/* ===================== QUESTION-WISE ANSWER REVIEW ===================== */
+let ANSWER_SHEET = null;
+function populateAnswerStudents(rows){
+  const sel = document.getElementById('ans-student');
+  const done = rows.filter(r => r.status==='SUBMITTED' || r.status==='AUTO_SUBMITTED');
+  sel.innerHTML = done.length
+    ? done.map(r => '<option value="'+escapeHtml(r.responseId)+'">'+escapeHtml(r.name)+' ('+escapeHtml(r.roll)+') — '+r.finalScore+'/'+r.maxScore+'</option>').join('')
+    : '<option value="">No submitted candidates</option>';
+  ANSWER_SHEET = null;
+  document.getElementById('ans-summary').innerHTML = '';
+  document.getElementById('ans-list').innerHTML = '';
+}
+function loadStudentAnswers(){
+  const testId = document.getElementById('rp-testid').value;
+  const rid = document.getElementById('ans-student').value;
+  if(!testId || !rid){ toast('Generate the report and select a candidate first.', 'error'); return; }
+  const list = document.getElementById('ans-list');
+  list.innerHTML = '<div class="skeleton" style="width:90%"></div><div class="skeleton" style="width:70%"></div>';
+  google.script.run.withSuccessHandler(function(res){
+    if(!res || !res.success){ list.innerHTML = '<div class="msg error">'+escapeHtml((res&&res.message)||'Failed')+'</div>'; return; }
+    ANSWER_SHEET = res; renderAnswerSheet();
+  }).withFailureHandler(function(err){
+    list.innerHTML = '<div class="msg error">'+escapeHtml(err.message)+'</div>';
+  }).getStudentAnswerSheet(TOKEN, testId, rid);
+}
+function renderAnswerSheet(){
+  const d = ANSWER_SHEET; if(!d) return;
+  const f = document.getElementById('ans-filter').value;
+  document.getElementById('ans-summary').innerHTML =
+    '<span class="stat-mini">👤 '+escapeHtml(d.name)+' ('+escapeHtml(d.roll)+')</span>'+
+    '<span class="stat-mini">✅ Correct: '+d.correct+'</span><span class="stat-mini">❌ Wrong: '+d.wrong+'</span>'+
+    '<span class="stat-mini">➖ Unattempted: '+d.unattempted+'</span>'+
+    '<span class="stat-mini">⚠️ Violations: '+d.violations+' (−'+d.penalty+')</span>'+
+    '<span class="stat-mini">⭐ Final: '+d.finalScore+'/'+d.maxScore+'</span>';
+  const rows = d.rows.filter(q => f==='ALL' || q.Status===f);
+  const list = document.getElementById('ans-list');
+  if(!rows.length){ list.innerHTML = '<p class="small">No questions match this filter.</p>'; return; }
+  list.innerHTML = rows.map(function(q){
+    const icon = q.Status==='CORRECT' ? '✅' : q.Status==='WRONG' ? '❌' : '➖';
+    const opts = ['A','B','C','D'].filter(l => q['Option'+l] !== '' && q['Option'+l] != null).map(function(l){
+      const isCorrect = l===q.CorrectOption, isGiven = l===q.GivenOption;
+      const cls = isCorrect ? 'correct' : (isGiven ? 'wrongpick' : '');
+      const tag = isCorrect && isGiven ? '✓ Student answer · Correct' : isCorrect ? '✓ Correct answer' : isGiven ? '✗ Student answer' : '';
+      return '<div class="ans-opt '+cls+'"><b>'+l+'.</b><span>'+renderRichText(String(q['Option'+l]))+'</span><span class="tag">'+tag+'</span></div>';
+    }).join('');
+    return '<div class="ans-q '+q.Status+'">'+
+      '<b>'+icon+' Q'+q.QNo+'.</b> '+renderRichText(String(q.QuestionText))+
+      (q.ImageURL ? '<div><img src="'+escapeHtml(q.ImageURL)+'" style="max-width:100%;max-height:140px;border-radius:6px;margin-top:6px" loading="lazy"></div>' : '')+
+      opts+
+      '<div class="small" style="margin-top:6px">Student: <b>'+(q.GivenOption||'Not attempted')+'</b> · Correct: <b>'+q.CorrectOption+'</b> · Marks: '+q.Awarded+' / '+q.Marks+
+      ' · 📚 '+escapeHtml(q.Topic)+' · ⏱️ '+q.TimeSec+'s</div></div>';
+  }).join('');
+  renderMathInElement(list, {delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});
+}
+function downloadAnswerPdf(){
+  const testId = document.getElementById('rp-testid').value;
+  const rid = document.getElementById('ans-student').value;
+  if(!testId || !rid){ toast('Generate the report and select a candidate first.', 'error'); return; }
+  const btn = document.getElementById('ans-pdf-btn');
+  btn.disabled = true; btn.innerText = 'Generating PDF...';
+  const done = function(){ btn.disabled = false; btn.innerText = '📄 Download PDF'; };
+  google.script.run.withSuccessHandler(function(res){
+    done();
+    if(res && res.success){
+      const a = document.createElement('a');
+      a.href = res.pdfUrl; a.target = '_blank'; a.download = 'answer_sheet.pdf'; a.click();
+      toast('Answer sheet PDF generated', 'success');
+    } else toast('Error: '+((res&&res.message)||'Failed'), 'error');
+  }).withFailureHandler(function(err){ done(); toast('Error: '+err.message, 'error'); })
+    .generateAnswerSheetPdf(TOKEN, testId, rid);
+}
+function downloadAnswerCsv(){
+  const d = ANSWER_SHEET;
+  if(!d){ toast('Click View Answers first.', 'error'); return; }
+  const q = v => '"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  let csv = ['QNo','Question','Topic','OptionA','OptionB','OptionC','OptionD','StudentAnswer','CorrectAnswer','Result','MarksAwarded','MaxMarks','TimeSec'].join(',')+'\n';
+  d.rows.forEach(r => { csv += [r.QNo,r.QuestionText,r.Topic,r.OptionA,r.OptionB,r.OptionC,r.OptionD,r.GivenOption||'',r.CorrectOption,r.Status,r.Awarded,r.Marks,r.TimeSec].map(q).join(',')+'\n'; });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8;'}));
+  a.download = 'answers_'+d.roll+'_'+document.getElementById('rp-testid').value+'.csv';
+  a.click();
+  toast('CSV exported', 'success');
+}
+/* =================== END ANSWER REVIEW =================== */
 
 function generatePdfReport(){
   const testId = document.getElementById('rp-testid').value;
