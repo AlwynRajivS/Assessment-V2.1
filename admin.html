@@ -368,6 +368,15 @@ fieldset.gated:disabled{opacity:.42;pointer-events:none;filter:grayscale(.6);use
 .gate a.g-up,.gate button.g-up{display:inline-block;margin-top:6px;padding:8px 14px;border-radius:9px;font-weight:700;font-size:.82rem;text-decoration:none;color:#fff;border:none;
   background:linear-gradient(135deg,var(--c1),var(--c5));box-shadow:0 4px 12px rgba(166,108,255,.4);}
 
+
+/* ---- edit / question-card additions ---- */
+.edit-banner{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1.5px dashed var(--primary);border-radius:10px;padding:8px 12px;margin:8px 0;font-size:.86rem;background:rgba(74,134,232,.08)}
+.opt-row{display:flex;gap:8px;align-items:flex-start;padding:5px 8px;border-radius:8px;margin-top:4px;border:1px solid var(--border);font-size:.9rem}
+.opt-row.right{border-color:var(--success);background:rgba(47,168,107,.12)}
+.opt-row b{min-width:20px}
+.qmeta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.qmeta select{width:auto;padding:5px 8px;font-size:.82rem}
+.tcard-meta{font-size:.78rem;color:var(--muted)}
 </style>
 <script src="commerce-kit.js"></script>
 </head>
@@ -440,7 +449,8 @@ fieldset.gated:disabled{opacity:.42;pointer-events:none;filter:grayscale(.6);use
     <!-- TAB: CREATE TEST -->
     <div id="tab-create" class="tabpane">
       <div class="card">
-        <h2>Create / Update Test</h2>
+        <h2 id="ct-heading">Create Test</h2>
+        <div id="ct-edit-banner" class="edit-banner hidden"><span id="ct-edit-text"></span><button type="button" class="btn-outline btn-sm" onclick="resetTestForm()">✖ Cancel edit / New test</button></div>
         <input type="hidden" id="ct-testid">
         <div class="grid2">
           <div><label>Test Title</label><input id="ct-title" placeholder="e.g. Mid-Term Physics Test"></div>
@@ -470,17 +480,24 @@ fieldset.gated:disabled{opacity:.42;pointer-events:none;filter:grayscale(.6);use
         <button class="btn-primary" style="margin-top:14px" id="save-test-btn" onclick="saveTest()">Save Test</button>
         <div id="ct-msg"></div>
       </div>
+      <div class="card">
+        <h2>Your Created Tests (<span id="ct-list-count">0</span>)</h2>
+        <p class="small">Click <b>Edit</b> to load a test into the form above, change anything and press <b>Update Test</b>.</p>
+        <div id="ct-list"></div>
+      </div>
     </div>
 
     <!-- TAB: ADD QUESTIONS -->
     <div id="tab-questions" class="tabpane hidden">
       <div class="card">
-        <h2>Add Questions</h2>
+        <h2 id="aq-heading">Add / Edit Questions</h2>
         <label>Select Test</label>
-        <select id="aq-testid" onchange="loadQuestionsList()"></select>
+        <select id="aq-testid" onchange="cancelQEdit(true);loadQuestionsList()"></select>
         <div id="aq-gate"></div>
 
         <fieldset id="aq-fieldset" class="gated">
+        <div id="aq-edit-banner" class="edit-banner hidden"><span id="aq-edit-text"></span><button type="button" class="btn-outline btn-sm" onclick="cancelQEdit()">✖ Cancel edit</button></div>
+        <input type="hidden" id="aq-editing" value="">
         <label>Question Text</label>
         <div>
           <button type="button" class="toolbar-btn" onclick="insertTemplate('aq-qtext','eq-inline')">$ Inline</button>
@@ -506,13 +523,14 @@ fieldset.gated:disabled{opacity:.42;pointer-events:none;filter:grayscale(.6);use
         <div class="hint">Used for topic-wise performance analysis in Reports → Impact Analysis.</div>
         <div class="grid2">
           <div><label>Correct Option</label>
-            <select id="aq-correct"><option>A</option><option>B</option><option>C</option><option>D</option></select></div>
+            <select id="aq-correct" onchange="livePreview()"><option>A</option><option>B</option><option>C</option><option>D</option></select></div>
           <div><label>Marks</label><input id="aq-marks" type="number" value="1" step="0.5"></div>
           <div><label>Difficulty</label>
             <select id="aq-difficulty"><option>EASY</option><option>MEDIUM</option><option>HARD</option></select></div>
         </div>
         <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
           <button class="btn-primary" id="add-q-btn" onclick="submitQuestion()">Add Question</button>
+          <button class="btn-success hidden" id="upd-q-btn" onclick="updateQuestionSubmit()">💾 Update Question</button>
         </div>
         </fieldset>
         <label style="margin-top:14px">Live Preview</label>
@@ -539,7 +557,8 @@ fieldset.gated:disabled{opacity:.42;pointer-events:none;filter:grayscale(.6);use
         <label>AI Provider</label>
         <select id="aigen-provider" onchange="onProviderChange()">
           <option value="groq">⚡ Groq</option>
-          <option value="gemini">✨ Google Gemini</option>
+          <option value="gemini">✨ Google Gemini (your key)</option>
+          <option value="platform" id="aigen-platform-opt" hidden disabled>🌐 Gemini – platform key (no setup)</option>
         </select>
 
         <label id="aigen-key-label">Groq API Key</label>
@@ -993,17 +1012,26 @@ function livePreview(){
   if(img) html += '<br><img src="'+img+'" style="max-width:100%;max-height:180px;border-radius:6px;margin-top:6px" loading="lazy">';
   ['a','b','c','d'].forEach(l => {
     const v = document.getElementById('aq-'+l).value;
-    if(v) html += '<div style="margin-top:4px">'+l.toUpperCase()+'. '+renderRichText(v)+'</div>';
+    const isRight = document.getElementById('aq-correct').value === l.toUpperCase();
+    if(v) html += '<div style="margin-top:4px'+(isRight?';font-weight:700;color:var(--success)':'')+'">'+l.toUpperCase()+'. '+renderRichText(v)+(isRight?' ✓':'')+'</div>';
   });
   const prev = document.getElementById('aq-preview');
   prev.innerHTML = html || '<span class="small">Preview appears here...</span>';
   renderMathInElement(prev, {delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});
 }
 
+function toLocalInput(v){
+  if(!v) return '';
+  const d = new Date(v);
+  if(isNaN(d)) return String(v).slice(0,16);
+  const z = n => String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+'T'+z(d.getHours())+':'+z(d.getMinutes());
+}
 function saveTest(){
+  const editing = document.getElementById('ct-testid').value || '';
   const test = {
-    TestID: document.getElementById('ct-testid').value || '',
-    Title: document.getElementById('ct-title').value,
+    TestID: editing,
+    Title: document.getElementById('ct-title').value.trim(),
     DurationMinutes: Number(document.getElementById('ct-duration').value),
     QuestionLimit: Number(document.getElementById('ct-qlimit').value),
     PassPercentage: Number(document.getElementById('ct-passper').value),
@@ -1015,33 +1043,92 @@ function saveTest(){
     MaxViolationsAllowed: Number(document.getElementById('ct-maxviol').value),
     ShuffleQuestions: 'true',
     ResultReleaseMode: document.getElementById('ct-release').value,
-    Instructions: document.getElementById('ct-instructions').value,
-    Status: 'ACTIVE'
+    Instructions: document.getElementById('ct-instructions').value
   };
+  if(!editing) test.Status = 'ACTIVE';   /* never re-activate a deactivated test while editing */
   if(!test.Title){ document.getElementById('ct-msg').innerHTML='<div class="msg error">Title is required</div>'; return; }
+  if(test.StartDateTime && test.EndDateTime && new Date(test.EndDateTime) <= new Date(test.StartDateTime)){
+    document.getElementById('ct-msg').innerHTML='<div class="msg error">End date must be after the start date.</div>'; return; }
   if(!checkQLimit()){ toast('Question limit exceeds your plan — upgrade to increase it.', 'error'); return; }
   const btn = document.getElementById('save-test-btn');
   btn.disabled = true;
   google.script.run.withSuccessHandler(function(res){
     btn.disabled = false;
-    document.getElementById('ct-msg').innerHTML = '<div class="msg success">✓ Test saved! ID: '+res.testId+'</div>';
+    document.getElementById('ct-msg').innerHTML = '<div class="msg success">✓ Test '+(editing?'updated':'saved')+'! ID: '+res.testId+'</div>';
     document.getElementById('ct-testid').value = res.testId;
-    toast('Test saved successfully', 'success');
+    setEditState(res.testId, test.Title);
+    toast(editing ? 'Test updated' : 'Test saved successfully', 'success');
     refreshTestDropdowns();
+    if(typeof loadManageList==='function') loadManageList();
   }).withFailureHandler(function(err){
     btn.disabled = false;
-    document.getElementById('ct-msg').innerHTML='<div class="msg error">'+err.message+'</div>';
+    document.getElementById('ct-msg').innerHTML='<div class="msg error">'+escapeHtml(err.message)+'</div>';
   }).createOrUpdateTest(TOKEN, test);
+}
+function setEditState(testId, title){
+  const on = !!testId;
+  document.getElementById('ct-heading').innerText = on ? 'Edit Test' : 'Create Test';
+  document.getElementById('save-test-btn').innerText = on ? '💾 Update Test' : 'Save Test';
+  document.getElementById('ct-edit-banner').classList.toggle('hidden', !on);
+  if(on) document.getElementById('ct-edit-text').innerHTML = '✏️ Editing <b>'+escapeHtml(title||'')+'</b> <span class="small">('+escapeHtml(testId)+')</span>';
+}
+function resetTestForm(){
+  document.getElementById('ct-testid').value = '';
+  const set = (id,v) => { document.getElementById(id).value = v; };
+  set('ct-title',''); set('ct-duration',30); set('ct-passper',40); set('ct-start',''); set('ct-end','');
+  set('ct-negmark','false'); set('ct-negval',0); set('ct-violpenalty',1); set('ct-maxviol',5);
+  set('ct-release','AUTO'); set('ct-instructions','');
+  set('ct-qlimit', PLAN.unlimited ? 10 : Math.min(10, PLAN.max));
+  document.getElementById('ct-msg').innerHTML = '';
+  setEditState('');
+  checkQLimit();
+}
+function editTest(testId){
+  const t = TESTS_BY_ID[testId];
+  if(!t){ toast('Test not found — refreshing list…', 'error'); refreshTestDropdowns(); return; }
+  const set = (id,v) => { document.getElementById(id).value = (v===undefined||v===null) ? '' : v; };
+  set('ct-testid', t.TestID); set('ct-title', t.Title); set('ct-qlimit', t.QuestionLimit || 10);
+  set('ct-duration', t.DurationMinutes || 30); set('ct-passper', t.PassPercentage===''?40:t.PassPercentage);
+  set('ct-start', toLocalInput(t.StartDateTime)); set('ct-end', toLocalInput(t.EndDateTime));
+  set('ct-negmark', String(t.NegativeMarking)==='true' ? 'true' : 'false'); set('ct-negval', t.NegativeMarkValue || 0);
+  set('ct-violpenalty', t.ViolationPenaltyMarks || 0); set('ct-maxviol', t.MaxViolationsAllowed || 5);
+  set('ct-release', t.ResultReleaseMode || 'AUTO'); set('ct-instructions', t.Instructions || '');
+  document.getElementById('ct-msg').innerHTML = '';
+  setEditState(t.TestID, t.Title);
+  checkQLimit();
+  goTab('create');
+  setTimeout(() => window.scrollTo({top:0,behavior:'smooth'}), 60);
+}
+function renderCreateList(tests){
+  const box = document.getElementById('ct-list'); if(!box) return;
+  document.getElementById('ct-list-count').innerText = tests.length;
+  if(!tests.length){ box.innerHTML = '<p class="small">No tests yet. Fill the form above and press Save Test.</p>'; return; }
+  box.innerHTML = '';
+  tests.forEach(t => {
+    const c = document.createElement('div'); c.className = 'qcard';
+    const id = escapeHtml(t.TestID);
+    c.innerHTML = '<b>'+escapeHtml(t.Title)+'</b> <span class="pill '+(t.Status==='ACTIVE'?'active':'inactive')+'">'+escapeHtml(t.Status)+'</span><br>'+
+      '<span class="tcard-meta">🆔 '+id+' | ⏱️ '+escapeHtml(t.DurationMinutes)+' min | ❓ '+escapeHtml(t.QuestionLimit)+' per candidate | Pass '+escapeHtml(t.PassPercentage)+'%'+
+      (t.EndDateTime ? ' | Ends: '+escapeHtml(toLocalInput(t.EndDateTime).replace('T',' ')) : '')+'</span>'+
+      '<div class="qtoolbar"><button class="btn-primary btn-sm" onclick="editTest(\''+id+'\')">✏️ Edit</button>'+
+      '<button class="btn-outline btn-sm" onclick="openQuestionsFor(\''+id+'\')">❓ Questions</button></div>';
+    box.appendChild(c);
+  });
+}
+function openQuestionsFor(testId){
+  goTab('questions');
+  setTimeout(() => { const sel = document.getElementById('aq-testid'); sel.value = testId; cancelQEdit(true); loadQuestionsList(); }, 80);
 }
 
 function refreshTestDropdowns(){
   google.script.run.withSuccessHandler(function(tests){
     TESTS_BY_ID = {}; tests.forEach(t => { TESTS_BY_ID[t.TestID] = t; });
+    renderCreateList(tests); loadAiConfig();
     ['aq-testid','lb-testid','an-testid','aigen-testid'].forEach(id => {
       const sel = document.getElementById(id);
       if(!sel) return;
       const cur = sel.value;
-      sel.innerHTML = tests.map(t=>'<option value="'+t.TestID+'">'+t.Title+' ('+t.TestID+')</option>').join('');
+      sel.innerHTML = tests.map(t=>'<option value="'+escapeHtml(t.TestID)+'">'+escapeHtml(t.Title)+' ('+escapeHtml(t.TestID)+')</option>').join('');
       if(cur) sel.value = cur;
     });
     if(document.getElementById('aq-testid').value) loadQuestionsList();
@@ -1058,40 +1145,102 @@ function refreshReportDropdown(){
   }).getAllTests(TOKEN);
 }
 
-function submitQuestion(){
-  const testId = document.getElementById('aq-testid').value;
-  if(!testId){ toast('Please create/select a test first.', 'error'); return; }
-  const q = {
-    TestID: testId,
-    QuestionText: document.getElementById('aq-qtext').value,
-    ImageURL: document.getElementById('aq-image').value,
-    OptionA: document.getElementById('aq-a').value,
-    OptionB: document.getElementById('aq-b').value,
-    OptionC: document.getElementById('aq-c').value,
-    OptionD: document.getElementById('aq-d').value,
+function collectQuestion(){
+  return {
+    TestID: document.getElementById('aq-testid').value,
+    QuestionText: document.getElementById('aq-qtext').value.trim(),
+    ImageURL: document.getElementById('aq-image').value.trim(),
+    OptionA: document.getElementById('aq-a').value.trim(),
+    OptionB: document.getElementById('aq-b').value.trim(),
+    OptionC: document.getElementById('aq-c').value.trim(),
+    OptionD: document.getElementById('aq-d').value.trim(),
     CorrectOption: document.getElementById('aq-correct').value,
-    Marks: Number(document.getElementById('aq-marks').value),
+    Marks: Number(document.getElementById('aq-marks').value) || 1,
     Difficulty: document.getElementById('aq-difficulty').value,
     Topic: document.getElementById('aq-topic').value.trim() || 'General'
   };
-  if(!q.QuestionText || !q.OptionA || !q.OptionB){
-    document.getElementById('aq-msg').innerHTML='<div class="msg error">Question text and options A & B required.</div>'; return;
-  }
+}
+function validateQuestion(q){
+  if(!q.TestID) return 'Please create/select a test first.';
+  if(!q.QuestionText || !q.OptionA || !q.OptionB) return 'Question text and options A & B are required.';
+  if(!q['Option'+q.CorrectOption]) return 'The correct answer (Option '+q.CorrectOption+') is empty — fill it or choose another correct option.';
+  return '';
+}
+function submitQuestion(){
+  const q = collectQuestion(), bad = validateQuestion(q);
+  if(bad){ document.getElementById('aq-msg').innerHTML='<div class="msg error">'+bad+'</div>'; return; }
   const btn = document.getElementById('add-q-btn');
   btn.disabled = true;
   google.script.run.withSuccessHandler(function(res){
     btn.disabled = false;
-    if(!res.success){ document.getElementById('aq-msg').innerHTML='<div class="msg error">'+res.message+(res.limitReached?' <a href="account.html">Upgrade plan →</a>':'')+'</div>'; return; }
+    if(!res.success){ document.getElementById('aq-msg').innerHTML='<div class="msg error">'+escapeHtml(res.message)+(res.limitReached?' <a href="account.html">Upgrade plan →</a>':'')+'</div>'; return; }
     document.getElementById('aq-msg').innerHTML='<div class="msg success">✓ Question #'+res.qno+' added ('+res.used+'/'+res.limit+' used).</div>';
-    ['aq-qtext','aq-image','aq-a','aq-b','aq-c','aq-d','aq-topic'].forEach(id => document.getElementById(id).value='');
-    livePreview();
+    clearQuestionForm();
     loadQuestionsList();
   }).withFailureHandler(function(err){
     btn.disabled = false;
-    document.getElementById('aq-msg').innerHTML='<div class="msg error">'+err.message+'</div>';
+    document.getElementById('aq-msg').innerHTML='<div class="msg error">'+escapeHtml(err.message)+'</div>';
   }).addQuestion(TOKEN, q);
 }
-
+function clearQuestionForm(){
+  ['aq-qtext','aq-image','aq-a','aq-b','aq-c','aq-d','aq-topic'].forEach(id => document.getElementById(id).value='');
+  document.getElementById('aq-correct').value = 'A';
+  document.getElementById('aq-img-status').innerText = '';
+  livePreview();
+}
+let QCACHE = {};
+function editQuestion(qno){
+  const q = QCACHE[qno]; if(!q) return;
+  const set = (id,v) => { document.getElementById(id).value = (v===undefined||v===null) ? '' : v; };
+  set('aq-qtext', q.QuestionText); set('aq-image', q.ImageURL);
+  set('aq-a', q.OptionA); set('aq-b', q.OptionB); set('aq-c', q.OptionC); set('aq-d', q.OptionD);
+  set('aq-correct', String(q.CorrectOption||'A').toUpperCase()); set('aq-marks', q.Marks);
+  set('aq-difficulty', q.Difficulty || 'MEDIUM'); set('aq-topic', q.Topic || 'General');
+  set('aq-editing', qno);
+  document.getElementById('aq-edit-banner').classList.remove('hidden');
+  document.getElementById('aq-edit-text').innerHTML = '✏️ Editing <b>Question '+qno+'</b>';
+  document.getElementById('add-q-btn').classList.add('hidden');
+  document.getElementById('upd-q-btn').classList.remove('hidden');
+  document.getElementById('aq-msg').innerHTML = '';
+  livePreview();
+  document.getElementById('aq-heading').scrollIntoView({behavior:'smooth', block:'start'});
+}
+function cancelQEdit(silent){
+  document.getElementById('aq-editing').value = '';
+  document.getElementById('aq-edit-banner').classList.add('hidden');
+  document.getElementById('add-q-btn').classList.remove('hidden');
+  document.getElementById('upd-q-btn').classList.add('hidden');
+  if(!silent || document.getElementById('aq-qtext').value) clearQuestionForm();
+}
+function updateQuestionSubmit(){
+  const qno = Number(document.getElementById('aq-editing').value);
+  const q = collectQuestion(), bad = validateQuestion(q);
+  if(!qno){ cancelQEdit(); return; }
+  if(bad){ document.getElementById('aq-msg').innerHTML='<div class="msg error">'+bad+'</div>'; return; }
+  const btn = document.getElementById('upd-q-btn'); btn.disabled = true;
+  google.script.run.withSuccessHandler(function(res){
+    btn.disabled = false;
+    if(!res || !res.success){ document.getElementById('aq-msg').innerHTML='<div class="msg error">'+escapeHtml((res&&res.message)||'Update failed')+'</div>'; return; }
+    document.getElementById('aq-msg').innerHTML='<div class="msg success">✓ Question #'+qno+' updated.</div>';
+    toast('Question updated', 'success');
+    cancelQEdit();
+    loadQuestionsList();
+  }).withFailureHandler(function(err){
+    btn.disabled = false;
+    document.getElementById('aq-msg').innerHTML='<div class="msg error">'+escapeHtml(err.message)+'</div>';
+  }).updateQuestion(TOKEN, q.TestID, qno, q);
+}
+function quickCorrect(qno, letter){
+  const q = QCACHE[qno]; if(!q) return;
+  const testId = document.getElementById('aq-testid').value;
+  if(!q['Option'+letter]){ toast('Option '+letter+' is empty.', 'error'); loadQuestionsList(); return; }
+  const payload = Object.assign({}, q, {CorrectOption: letter});
+  google.script.run.withSuccessHandler(function(res){
+    if(res && res.success){ toast('Correct answer for Q'+qno+' set to '+letter, 'success'); }
+    else toast((res&&res.message)||'Could not update', 'error');
+    loadQuestionsList();
+  }).withFailureHandler(function(e){ toast(e.message, 'error'); loadQuestionsList(); }).updateQuestion(TOKEN, testId, qno, payload);
+}
 function loadQuestionsList(){
   const testId = document.getElementById('aq-testid').value;
   if(!testId) return;
@@ -1100,12 +1249,20 @@ function loadQuestionsList(){
   google.script.run.withSuccessHandler(function(list){
     document.getElementById('q-count').innerText = list.length;
     applyAqGate(testId, list.length);
-    div.innerHTML='';
+    div.innerHTML=''; QCACHE = {};
     list.forEach(q => {
+      QCACHE[q.QNo] = q;
+      const right = String(q.CorrectOption||'').toUpperCase();
+      const opts = ['A','B','C','D'].filter(l => q['Option'+l] !== '' && q['Option'+l] != null).map(l =>
+        '<div class="opt-row'+(l===right?' right':'')+'"><b>'+l+'.</b><span>'+renderRichText(String(q['Option'+l]))+'</span>'+(l===right?'<span style="margin-left:auto">✓ Correct</span>':'')+'</div>').join('');
       const c = document.createElement('div'); c.className='qcard';
-      c.innerHTML = '<b>Q'+q.QNo+'.</b> '+renderRichText(q.QuestionText)+
-        '<div class="small">✓ '+q.CorrectOption+' | Marks: '+q.Marks+' | '+q.Difficulty+' | 📚 '+(q.Topic||'General')+'</div>'+
-        '<div class="qtoolbar"><button class="btn-danger btn-sm" onclick="removeQuestion(\''+testId+'\','+q.QNo+')">Delete</button></div>';
+      c.innerHTML = '<b>Q'+q.QNo+'.</b> '+renderRichText(String(q.QuestionText))+
+        (q.ImageURL ? '<div><img src="'+escapeHtml(q.ImageURL)+'" style="max-width:100%;max-height:140px;border-radius:6px;margin-top:6px" loading="lazy"></div>' : '')+
+        opts+
+        '<div class="qmeta small"><span>Marks: '+escapeHtml(q.Marks)+'</span><span>'+escapeHtml(q.Difficulty)+'</span><span>📚 '+escapeHtml(q.Topic||'General')+'</span>'+
+        '<span style="margin-left:auto">Correct: <select onchange="quickCorrect('+q.QNo+',this.value)">'+['A','B','C','D'].map(l=>'<option'+(l===right?' selected':'')+'>'+l+'</option>').join('')+'</select></span></div>'+
+        '<div class="qtoolbar"><button class="btn-primary btn-sm" onclick="editQuestion('+q.QNo+')">✏️ Edit</button>'+
+        '<button class="btn-danger btn-sm" onclick="removeQuestion(\''+escapeHtml(testId)+'\','+q.QNo+')">Delete</button></div>';
       div.appendChild(c);
     });
     if(!list.length) div.innerHTML = '<p class="small">No questions yet. Add your first one above.</p>';
@@ -1113,8 +1270,9 @@ function loadQuestionsList(){
   }).getQuestionsForAdmin(TOKEN, testId);
 }
 function removeQuestion(testId, qno){
-  confirmModal('Delete Q'+qno+'?', 'This cannot be undone.').then(ok => {
+  confirmModal('Delete Q'+qno+'?', 'This cannot be undone. Remaining questions are renumbered.').then(ok => {
     if(!ok) return;
+    if(Number(document.getElementById('aq-editing').value)) cancelQEdit(true);
     google.script.run.withSuccessHandler(() => { toast('Question deleted', 'success'); loadQuestionsList(); }).deleteQuestion(TOKEN, testId, qno);
   });
 }
@@ -1189,7 +1347,8 @@ function gateHtml(g){
 function applyAqGate(testId, count){
   const g = gateState(testId, count);
   const fs = document.getElementById('aq-fieldset'), box = document.getElementById('aq-gate');
-  if(fs) fs.disabled = g.locked;
+  const ab = document.getElementById('add-q-btn'); if(ab) ab.disabled = g.locked;
+  if(fs) fs.disabled = false;   /* editing existing questions is always allowed */
   if(box) box.innerHTML = gateHtml(g);
   return g;
 }
@@ -1225,6 +1384,23 @@ const AI_PROVIDERS = {
             ['gemini-pro-latest','Gemini Pro (latest alias)']]
   }
 };
+AI_PROVIDERS.platform = {
+  name:'Gemini (platform)', keyLabel:'', placeholder:'', storage:'', noKey:true,
+  keyHint:'', modelHint:'Runs through the platform\'s own Gemini key — no API key needed. Daily usage is limited per account.',
+  customPlaceholder:'e.g. gemini-2.5-flash',
+  models: AI_PROVIDERS.gemini.models
+};
+let AI_CFG_LOADED = false;
+function loadAiConfig(){
+  if(AI_CFG_LOADED || !TOKEN) return; AI_CFG_LOADED = true;
+  google.script.run.withSuccessHandler(function(cfg){
+    if(cfg && cfg.platformGemini){
+      const o = document.getElementById('aigen-platform-opt');
+      if(o){ o.hidden = false; o.disabled = false; }
+      if(!localStorage.getItem('ap-ai-provider')){ document.getElementById('aigen-provider').value = 'platform'; onProviderChange(); }
+    }
+  }).withFailureHandler(function(){ AI_CFG_LOADED = false; }).getAiConfig(TOKEN);
+}
 function currentProvider(){
   const el = document.getElementById('aigen-provider');
   return (el && AI_PROVIDERS[el.value]) ? el.value : 'groq';
@@ -1235,7 +1411,9 @@ function onProviderChange(){
   document.getElementById('aigen-key-label').innerText = cfg.keyLabel;
   const keyEl = document.getElementById('aigen-apikey');
   keyEl.placeholder = cfg.placeholder;
-  keyEl.value = localStorage.getItem(cfg.storage) || '';
+  keyEl.value = cfg.storage ? (localStorage.getItem(cfg.storage) || '') : '';
+  document.getElementById('aigen-key-label').classList.toggle('hidden', !!cfg.noKey);
+  keyEl.classList.toggle('hidden', !!cfg.noKey);
   document.getElementById('aigen-key-hint').innerText = cfg.keyHint;
   document.getElementById('aigen-model-hint').innerText = cfg.modelHint;
   const sel = document.getElementById('aigen-model');
@@ -1248,6 +1426,7 @@ function onProviderChange(){
   custom.value = localStorage.getItem('ap-ai-custom-'+id) || '';
 }
 function saveAIKey(){
+  if(AI_PROVIDERS[currentProvider()].noKey) return;
   localStorage.setItem(AI_PROVIDERS[currentProvider()].storage, document.getElementById('aigen-apikey').value.trim());
 }
 function saveAIModel(){
@@ -1297,6 +1476,13 @@ function parseAIJson(raw){
 
 /* ---- One function that talks to whichever provider is selected; returns the raw text reply ---- */
 async function callAI(provider, apiKey, model, system, prompt){
+  if(provider === 'platform'){
+    return await new Promise((resolve, reject) => {
+      google.script.run.withSuccessHandler(function(r){
+        if(r && r.success) resolve(r.text); else reject(new Error((r && r.message) || 'Platform AI failed'));
+      }).withFailureHandler(function(e){ reject(new Error(e.message)); }).aiGenerate(TOKEN, model, system, prompt);
+    });
+  }
   if(provider === 'gemini'){
     const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model.replace(/^models\//,'')) + ':generateContent';
     const res = await fetch(url, {
@@ -1325,9 +1511,16 @@ async function callAI(provider, apiKey, model, system, prompt){
     if(!out) throw new Error('Gemini returned an empty answer'+(cand.finishReason ? ' ('+cand.finishReason+')' : '')+'. Try again.');
     return out;
   }
-  let text = await callAI(provider, apiKey, model,
-      'You are a precise question-generation engine. You always respond with strictly valid JSON only, matching the requested schema, with no extra text or markdown fences.',
-      prompt);
+  /* Groq (OpenAI-compatible) */
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+apiKey},
+    body: JSON.stringify({model:model, messages:[{role:'system',content:system},{role:'user',content:prompt}], temperature:0.6})
+  });
+  const data = await res.json().catch(() => ({}));
+  if(data.error) throw new Error(data.error.message || 'Groq API error');
+  if(!res.ok) throw new Error('Groq API error (HTTP '+res.status+')');
+  return (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
 }
 
 /* ---- Sidebar (hamburger toggle) ---- */
@@ -1485,7 +1678,7 @@ async function generateAIQuestions(){
   msgDiv.innerHTML = '';
 
   if(!testId){ toast('Please select a test first.', 'error'); return; }
-  if(!apiKey){ msgDiv.innerHTML = '<div class="msg error">Please enter your ' + providerName + ' API key.</div>'; return; }
+  if(!apiKey && !AI_PROVIDERS[provider].noKey){ msgDiv.innerHTML = '<div class="msg error">Please enter your ' + providerName + ' API key.</div>'; return; }
   if(!topic && !material){ msgDiv.innerHTML = '<div class="msg error">Please provide a topic or source material.</div>'; return; }
   if(!levels.length){ msgDiv.innerHTML = '<div class="msg error">Select at least one Bloom\'s taxonomy level.</div>'; return; }
   if(aigenGate && aigenGate.locked){ msgDiv.innerHTML = '<div class="msg error">'+(aigenGate.reason==='plan' ? '🔒 Question bank full. <a href="account.html">Upgrade your plan →</a>' : 'Set the question limit in Create Test first.')+'</div>'; return; }
@@ -1515,28 +1708,9 @@ categoryBlock+
 '[{"question":"string","optionA":"string","optionB":"string","optionC":"string","optionD":"string","correct":"A|B|C|D","bloomLevel":"Remember|Understand|Apply|Analyze|Evaluate","questionCategory":"string"}]';
 
   try{
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + apiKey
-      },
-      body: JSON.stringify({
-        model: model,
-        messages: [
-          {role:'system', content:'You are a precise question-generation engine. You always respond with strictly valid JSON only, matching the requested schema, with no extra text or markdown fences.'},
-          {role:'user', content: prompt}
-        ],
-        temperature: 0.6
-      })
-    });
-    const data = await res.json();
-    if(data.error){ throw new Error(data.error.message || 'Groq API error'); }
-    let text = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
-    text = text.replace(/```json/gi,'').replace(/```/g,'').trim();
-    const firstBracket = text.indexOf('[');
-    const lastBracket = text.lastIndexOf(']');
-    if(firstBracket>=0 && lastBracket>=0) text = text.slice(firstBracket, lastBracket+1);
+    const text = await callAI(provider, apiKey, model,
+      'You are a precise question-generation engine. You always respond with strictly valid JSON only, matching the requested schema, with no extra text or markdown fences.',
+      prompt);
     const parsed = parseAIJson(text);
     if(!Array.isArray(parsed) || !parsed.length) throw new Error('AI did not return any questions. Try again.');
 
@@ -1695,13 +1869,15 @@ function loadManageList(){
   div.innerHTML = '<div class="skeleton" style="width:95%"></div><div class="skeleton" style="width:80%"></div>';
   google.script.run.withSuccessHandler(function(tests){
     div.innerHTML='';
+    TESTS_BY_ID = {}; tests.forEach(t => { TESTS_BY_ID[t.TestID] = t; });
     if(!tests.length){ div.innerHTML = '<p class="small">No tests created yet.</p>'; return; }
     tests.forEach(t => {
       const row = document.createElement('div'); row.className='qcard';
       row.innerHTML =
-        '<b>'+t.Title+'</b> <span class="pill '+(t.Status==='ACTIVE'?'active':'inactive')+'">'+t.Status+'</span><br>'+
-        '<span class="small">🆔 '+t.TestID+' | ⏱️ '+t.DurationMinutes+'min | ❓ '+t.QuestionLimit+' limit | End: '+t.EndDateTime+'</span><br>'+
+        '<b>'+escapeHtml(t.Title)+'</b> <span class="pill '+(t.Status==='ACTIVE'?'active':'inactive')+'">'+escapeHtml(t.Status)+'</span><br>'+
+        '<span class="small">🆔 '+escapeHtml(t.TestID)+' | ⏱️ '+t.DurationMinutes+'min | ❓ '+t.QuestionLimit+' limit | End: '+t.EndDateTime+'</span><br>'+
         '<div class="qtoolbar">'+
+        '<button class="btn-primary btn-sm" onclick="editTest(\''+t.TestID+'\')">✏️ Edit</button>'+
         '<button class="btn-outline btn-sm" onclick="toggleStatus(\''+t.TestID+'\',\''+t.Status+'\')">'+(t.Status==='ACTIVE'?'Deactivate':'Activate')+'</button>'+
         '<button class="btn-outline btn-sm" onclick="toggleResultVisible(\''+t.TestID+'\',\''+t.ResultVisibleOverride+'\')">'+(String(t.ResultVisibleOverride)==='true'?'Hide Result':'Show Result')+'</button>'+
         '<button class="btn-primary btn-sm" onclick="showQr(\''+t.TestID+'\')">Get QR & Link</button>'+
