@@ -1904,7 +1904,7 @@ function removeTest(testId){
 
 function showQr(testId){
   google.script.run.withSuccessHandler(function(res){
-    const EXAM_URL = 'https://alwynrajivs.github.io/Assessment-V1/index.html?test='+encodeURIComponent(testId);
+    const EXAM_URL = 'https://alwynrajivs.github.io/Assessment-V2.1/index.html?test='+encodeURIComponent(testId);
     
     document.getElementById('qr-card').classList.remove('hidden');
     document.getElementById('qr-testid').innerText = '🆔 Test ID: ' + res.testId;
