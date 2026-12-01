@@ -16,7 +16,7 @@
 </div></div>
 <script>
 /* ======== CONFIG: paste your Apps Script Web App URL ======== */
-const SCRIPT_URL='https://script.google.com/macros/s/AKfycbyUxyUzsNWWtyLQpCIP9_IDX2okmvOAAOlYqsMTted08FVa8yXUuPh_QKnLt-7w3Jzi/exec';
+const SCRIPT_URL='https://script.google.com/macros/s/AKfycbxEWJab0v035127sHHbSlmR1yc-srlhBbH_VtPOvzHS4H7ZIeqdHAgzKWpzpWa8blS9/exec';
 let TOKEN=sessionStorage.getItem('asm_token')||'';
 function rpc(fn,...a){return fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args:a})}).then(r=>r.json()).then(d=>{if(d.__gasError){if(/SESSION_EXPIRED/.test(d.__gasError)){sessionStorage.clear();location.reload()}throw new Error(d.__gasError)}return d.__result})}
 const $=id=>document.getElementById(id),E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
